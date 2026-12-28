@@ -54,6 +54,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let event = polyhook::read()?;
     if let Some(block) = rein_first::check(&event)? {
         polyhook::respond(&block)?;
+        // polyhook 0.2.1 does not flush, so a closed stdout would lose the block with exit 0.
+        std::io::Write::flush(&mut std::io::stdout())?;
     }
     Ok(())
 }

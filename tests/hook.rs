@@ -115,18 +115,18 @@ fn assert_skipped(out: &Output, line: &str) {
     assert_eq!(first.strip_prefix("rein-first: "), Some(line), "{stderr}");
 }
 
-/// A reply that could not be written: exit 1, and line 1 has the reply text at both ends.
-fn assert_reply_not_sent(out: &Output) {
+/// An output that could not be written: exit 1, and line 1 has the output text at both ends.
+fn assert_output_not_sent(out: &Output) {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     let first = stderr.lines().next().unwrap_or("");
     assert!(
-        first.starts_with("rein-first: the reply was not sent, "),
+        first.starts_with("rein-first: the output was not sent, "),
         "{stderr}"
     );
     assert!(!stderr.contains("write error"), "{stderr}");
     assert!(
-        first.ends_with(". Check the program that runs the hook."),
+        first.ends_with(". Check the program that reads the output of rein-first."),
         "{stderr}"
     );
     assert!(!stderr.contains("panicked"), "{stderr}");
@@ -284,27 +284,59 @@ fn fails_open() {
 }
 
 #[test]
-fn a_block_reply_to_a_closed_stdout_exits_1_with_the_reply_text() {
+fn a_block_reply_to_a_closed_stdout_exits_1_with_the_output_text() {
     let state = TempDir::new().unwrap();
     let out = run_with_closed_stdout(state.path(), &[], &event("WrapUp", "s1", None));
-    assert_reply_not_sent(&out);
+    assert_output_not_sent(&out);
 }
 
 #[test]
-fn a_neutral_reply_to_a_closed_stdout_exits_1_with_the_reply_text() {
+fn a_neutral_reply_to_a_closed_stdout_exits_1_with_the_output_text() {
     let state = TempDir::new().unwrap();
     let out = run_with_closed_stdout(state.path(), &[], &event("Bash", "s1", None));
-    assert_reply_not_sent(&out);
+    assert_output_not_sent(&out);
 }
 
 #[test]
-fn version_and_help_to_a_closed_stdout_exit_1_with_the_reply_text() {
+fn version_and_help_to_a_closed_stdout_exit_1_with_the_output_text() {
     let state = TempDir::new().unwrap();
     for arg in ["--version", "--help"] {
         // No stdin is sent: these arguments never read the hook event.
         let out = run_with_closed_stdout(state.path(), &[arg], "");
-        assert_reply_not_sent(&out);
+        assert_output_not_sent(&out);
     }
+}
+
+#[test]
+fn an_unknown_argument_exits_1_and_names_it() {
+    let state = TempDir::new().unwrap();
+    let out = Command::cargo_bin("rein-first")
+        .unwrap()
+        .arg("--bogus")
+        .env("XDG_STATE_HOME", state.path())
+        .output()
+        .unwrap();
+    assert_skipped(&out, r#"unknown argument "--bogus""#);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_unicode_exits_1_without_a_panic() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let state = TempDir::new().unwrap();
+    let out = Command::cargo_bin("rein-first")
+        .unwrap()
+        .arg(OsStr::from_bytes(b"\xff"))
+        .env("XDG_STATE_HOME", state.path())
+        .output()
+        .unwrap();
+    assert_skipped(&out, "unknown argument \"\u{FFFD}\"");
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains("panicked"),
+        "{out:?}"
+    );
 }
 
 #[test]

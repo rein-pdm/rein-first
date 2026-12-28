@@ -16,16 +16,15 @@ Set it as a PreToolUse hook with the matcher \"WrapUp|AskUserQuestion\",
 and as a Stop hook.";
 
 fn main() {
-    let result = match std::env::args().nth(1).as_deref() {
+    let result = match std::env::args_os().nth(1) {
         None => run(),
-        Some("--version" | "-V") => {
-            send(format!("rein-first {}\n", env!("CARGO_PKG_VERSION")).as_bytes())
-        }
-        Some("--help" | "-h") => send(format!("{USAGE}\n").as_bytes()),
-        Some(_) => {
-            eprintln!("{USAGE}");
-            std::process::exit(1);
-        }
+        Some(arg) => match arg.to_str() {
+            Some("--version" | "-V") => {
+                send(format!("rein-first {}\n", env!("CARGO_PKG_VERSION")).as_bytes())
+            }
+            Some("--help" | "-h") => send(format!("{USAGE}\n").as_bytes()),
+            _ => Err(Error::UnknownArgument(arg)),
+        },
     };
     // Exit 1 is a non-blocking error: a broken hook must never lock the agent out.
     if let Err(e) = result {

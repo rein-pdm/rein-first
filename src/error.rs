@@ -2,6 +2,7 @@
 //! line 1. Only the state folder errors add line 2, with the path and the full
 //! cause.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
@@ -15,7 +16,9 @@ const HOME_STEP: &str = "XDG_STATE_HOME to the absolute path of a writable folde
 pub enum Error {
     /// The hook input is not one hook event. Holds the text of the parser.
     Event(String),
-    /// The reply was not written.
+    /// The first argument is not a known option. Holds the argument as given.
+    UnknownArgument(OsString),
+    /// The output was not written.
     Reply(io::Error),
     /// There is no home directory for the state folder.
     NoHome,
@@ -52,9 +55,12 @@ impl fmt::Display for Error {
                     "check skipped, {text}. Send one hook event as JSON on stdin."
                 )
             }
+            Error::UnknownArgument(arg) => {
+                write!(f, "unknown argument {:?}", arg.to_string_lossy())
+            }
             Error::Reply(cause) => write!(
                 f,
-                "the reply was not sent, {cause}. Check the program that runs the hook."
+                "the output was not sent, {cause}. Check the program that reads the output of rein-first."
             ),
             Error::NoHome => write!(f, "check skipped, no home directory. Set {HOME_STEP}"),
             Error::State(state) => write!(f, "{state}"),
