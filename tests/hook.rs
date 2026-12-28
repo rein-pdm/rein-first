@@ -333,7 +333,7 @@ fn a_session_id_too_long_for_a_file_name_fails_with_its_own_text() {
     let out = failing_run(state.path(), &event("WrapUp", &"s".repeat(300), None));
     assert_skipped(
         &out,
-        "check skipped: the session id is too long for a file name.",
+        "check skipped: the session id or agent id is too long for a file name.",
     );
     assert!(String::from_utf8_lossy(&out.stderr).contains("github.com/tupe12334/rein-first/issues"));
 }
