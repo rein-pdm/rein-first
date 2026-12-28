@@ -201,3 +201,24 @@ fn fails_open() {
         .stdout("")
         .stderr(contains("rein-first:"));
 }
+
+#[test]
+fn fails_when_an_expired_marker_cannot_be_removed() {
+    let state = TempDir::new().unwrap();
+    // `remove_file` cannot remove a folder, so this expired marker stays.
+    let stuck = marker_dir(state.path()).join("stuck");
+    fs::create_dir_all(&stuck).unwrap();
+    let when = SystemTime::now() - Duration::from_secs(31 * 60);
+    fs::File::open(&stuck).unwrap().set_modified(when).unwrap();
+
+    // A pass here would hide that the check does not run: the hook must fail.
+    Command::cargo_bin("rein-first")
+        .unwrap()
+        .env("XDG_STATE_HOME", state.path())
+        .env("POLYHOOK_CALLER", "claude-code")
+        .write_stdin(event("WrapUp", "s1", None))
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(contains(stuck.display().to_string()));
+}
