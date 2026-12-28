@@ -1,9 +1,9 @@
 use std::fs;
 use std::path::Path;
+use std::process::Output;
 use std::time::{Duration, SystemTime};
 
 use assert_cmd::Command;
-use predicates::str::contains;
 use tempfile::TempDir;
 
 /// Builds a PreToolUse event. Inputs here never contain quotes, so `format!` is safe.
@@ -53,6 +53,32 @@ fn markers(state: &Path) -> Vec<std::path::PathBuf> {
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect()
+}
+
+/// Runs the hook for a call that must fail. Returns the output, so the caller can
+/// restore a folder mode before it asserts.
+fn failing_run(state: &Path, input: &str) -> Output {
+    Command::cargo_bin("rein-first")
+        .unwrap()
+        .env("XDG_STATE_HOME", state)
+        .env("POLYHOOK_CALLER", "claude-code")
+        .write_stdin(input.to_string())
+        .output()
+        .unwrap()
+}
+
+/// A failed run exits 1, prints nothing to stdout, and has `line` as its first
+/// stderr line. The binary puts `rein-first: ` before the message.
+fn assert_skipped(out: &Output, line: &str) {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let first = stderr.lines().next().unwrap_or("");
+    assert_eq!(
+        first.strip_prefix("rein-first: ").unwrap_or(first),
+        line,
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -191,16 +217,14 @@ fn fails_open() {
     // A state path that is a file cannot hold markers: the hook must exit 1 and pass.
     let file = state.path().join("not-a-dir");
     fs::write(&file, "").unwrap();
-    Command::cargo_bin("rein-first")
-        .unwrap()
-        .env("XDG_STATE_HOME", &file)
-        .env("POLYHOOK_CALLER", "claude-code")
-        .write_stdin(event("WrapUp", "s1", None))
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(contains("rein-first:"))
-        .stderr(contains("check did not run"));
+    let out = failing_run(&file, &event("WrapUp", "s1", None));
+    assert_skipped(
+        &out,
+        &format!(
+            "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {}.",
+            file.join("rein-first").display()
+        ),
+    );
 }
 
 #[test]
@@ -213,20 +237,15 @@ fn fails_when_an_expired_marker_cannot_be_removed() {
     fs::File::open(&stuck).unwrap().set_modified(when).unwrap();
 
     // A pass here would hide that the check does not run: the hook must fail.
-    Command::cargo_bin("rein-first")
-        .unwrap()
-        .env("XDG_STATE_HOME", state.path())
-        .env("POLYHOOK_CALLER", "claude-code")
-        .write_stdin(event("WrapUp", "s1", None))
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(contains(stuck.display().to_string()))
-        .stderr(contains(format!(
-            "check did not run. Delete {}",
-            stuck.display()
-        )))
-        .stderr(contains("cannot remove the expired marker"));
+    let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    assert_skipped(
+        &out,
+        &format!(
+            "check skipped. Make {} writable and empty it: an expired marker is stuck.",
+            marker_dir(state.path()).display()
+        ),
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains(&stuck.display().to_string()));
 }
 
 #[cfg(unix)]
@@ -244,19 +263,98 @@ fn an_expired_marker_in_a_read_only_folder_fails_until_the_folder_is_writable() 
 
     // Without write permission on the folder, the expired marker cannot be removed.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-    Command::cargo_bin("rein-first")
-        .unwrap()
-        .env("XDG_STATE_HOME", state.path())
-        .env("POLYHOOK_CALLER", "claude-code")
-        .write_stdin(event("WrapUp", "s1", None))
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(contains(marker.display().to_string()))
-        .stderr(contains("make its folder writable"));
+    let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    // Restore the mode before any assertion, or the temporary folder cannot be removed.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_skipped(
+        &out,
+        &format!(
+            "check skipped. Make {} writable and empty it: an expired marker is stuck.",
+            dir.display()
+        ),
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains(&marker.display().to_string()));
 
     // Once the folder is writable, the expired marker is removed and the call is blocked.
     let stdout = run(state.path(), &event("WrapUp", "s1", None));
     assert!(is_blocked(&stdout), "first call must block: {stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_folder_without_a_marker_fails_with_the_create_text() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = TempDir::new().unwrap();
+    let dir = marker_dir(state.path());
+    fs::create_dir_all(&dir).unwrap();
+
+    // Without write permission on the folder, no marker can be created.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    // Restore the mode before any assertion, or the temporary folder cannot be removed.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_skipped(
+        &out,
+        &format!(
+            "check skipped. Run chmod u+rwx '{}': cannot create a marker there.",
+            dir.display()
+        ),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_without_a_search_bit_fails_with_the_read_text() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = TempDir::new().unwrap();
+    let dir = marker_dir(state.path());
+    fs::create_dir_all(&dir).unwrap();
+    fs::File::create(dir.join("one")).unwrap();
+
+    // Mode 600 lists the folder but cannot read a marker in it.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o600)).unwrap();
+    let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    // Restore the mode before any assertion, or the temporary folder cannot be removed.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_skipped(
+        &out,
+        &format!(
+            "check skipped. Run chmod u+rwx '{}': cannot read a marker there.",
+            dir.display()
+        ),
+    );
+}
+
+#[test]
+fn a_session_id_too_long_for_a_file_name_fails_with_its_own_text() {
+    let state = TempDir::new().unwrap();
+    let out = failing_run(state.path(), &event("WrapUp", &"s".repeat(300), None));
+    assert_skipped(
+        &out,
+        "check skipped: the session id or agent id is too long for a file name.",
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("github.com/tupe12334/rein-first/issues"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_state_home_without_a_state_folder_fails_with_the_if_it_exists_hint() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = TempDir::new().unwrap();
+    // Without write permission on XDG_STATE_HOME, the state folder cannot be created.
+    fs::set_permissions(state.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    // Restore the mode before any assertion, or the temporary folder cannot be removed.
+    fs::set_permissions(state.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_skipped(
+        &out,
+        &format!(
+            "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {}.",
+            marker_dir(state.path()).display()
+        ),
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("if it exists"));
 }
