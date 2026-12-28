@@ -47,16 +47,16 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Event(text) => {
-                write!(f, "check skipped, {text}. Send one hook event as JSON on stdin.")
+                write!(
+                    f,
+                    "check skipped, {text}. Send one hook event as JSON on stdin."
+                )
             }
             Error::Reply(cause) => write!(
                 f,
                 "the reply was not sent, {cause}. Check the program that runs the hook."
             ),
-            Error::NoHome => write!(
-                f,
-                "check skipped, no home directory. Set XDG_STATE_HOME to the absolute path of a writable folder."
-            ),
+            Error::NoHome => write!(f, "check skipped, no home directory. Set {HOME_STEP}"),
             Error::State(state) => write!(f, "{state}"),
         }
     }

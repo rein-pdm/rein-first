@@ -69,8 +69,9 @@ fn failing_run(state: &Path, input: &str) -> Output {
 }
 
 /// Runs the hook with a stdout whose read end is closed, so each reply write fails.
-fn run_with_closed_stdout(state: &Path, input: &str) -> Output {
+fn run_with_closed_stdout(state: &Path, args: &[&str], input: &str) -> Output {
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_rein-first"))
+        .args(args)
         .env("XDG_STATE_HOME", state)
         .env("POLYHOOK_CALLER", "claude-code")
         .stdin(Stdio::piped())
@@ -285,15 +286,25 @@ fn fails_open() {
 #[test]
 fn a_block_reply_to_a_closed_stdout_exits_1_with_the_reply_text() {
     let state = TempDir::new().unwrap();
-    let out = run_with_closed_stdout(state.path(), &event("WrapUp", "s1", None));
+    let out = run_with_closed_stdout(state.path(), &[], &event("WrapUp", "s1", None));
     assert_reply_not_sent(&out);
 }
 
 #[test]
 fn a_neutral_reply_to_a_closed_stdout_exits_1_with_the_reply_text() {
     let state = TempDir::new().unwrap();
-    let out = run_with_closed_stdout(state.path(), &event("Bash", "s1", None));
+    let out = run_with_closed_stdout(state.path(), &[], &event("Bash", "s1", None));
     assert_reply_not_sent(&out);
+}
+
+#[test]
+fn version_and_help_to_a_closed_stdout_exit_1_with_the_reply_text() {
+    let state = TempDir::new().unwrap();
+    for arg in ["--version", "--help"] {
+        // No stdin is sent: these arguments never read the hook event.
+        let out = run_with_closed_stdout(state.path(), &[arg], "");
+        assert_reply_not_sent(&out);
+    }
 }
 
 #[test]

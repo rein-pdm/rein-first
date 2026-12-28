@@ -16,26 +16,31 @@ Set it as a PreToolUse hook with the matcher \"WrapUp|AskUserQuestion\",
 and as a Stop hook.";
 
 fn main() {
-    match std::env::args().nth(1).as_deref() {
-        None => {}
+    let result = match std::env::args().nth(1).as_deref() {
+        None => run(),
         Some("--version" | "-V") => {
-            println!("rein-first {}", env!("CARGO_PKG_VERSION"));
-            return;
+            send(format!("rein-first {}\n", env!("CARGO_PKG_VERSION")).as_bytes())
         }
-        Some("--help" | "-h") => {
-            println!("{USAGE}");
-            return;
-        }
+        Some("--help" | "-h") => send(format!("{USAGE}\n").as_bytes()),
         Some(_) => {
             eprintln!("{USAGE}");
             std::process::exit(1);
         }
-    }
+    };
     // Exit 1 is a non-blocking error: a broken hook must never lock the agent out.
-    if let Err(e) = run() {
+    if let Err(e) = result {
         eprintln!("rein-first: {e}");
         std::process::exit(1);
     }
+}
+
+/// Writes `text` to stdout. A failed write, such as a closed stdout, is an error.
+fn send(text: &[u8]) -> Result<(), Error> {
+    // A reply that stays in the buffer is lost without an error, so flush it here.
+    let mut out = io::stdout().lock();
+    out.write_all(text)
+        .and_then(|()| out.flush())
+        .map_err(Error::Reply)
 }
 
 fn run() -> Result<(), Error> {
@@ -54,9 +59,5 @@ fn run() -> Result<(), Error> {
         )
         .map_err(Error::Reply)?,
     }
-    // A reply that stays in the buffer is lost without an error, so flush it here.
-    let mut out = io::stdout().lock();
-    out.write_all(&reply)
-        .and_then(|()| out.flush())
-        .map_err(Error::Reply)
+    send(&reply)
 }
