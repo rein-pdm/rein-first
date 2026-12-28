@@ -337,3 +337,24 @@ fn a_session_id_too_long_for_a_file_name_fails_with_its_own_text() {
     );
     assert!(String::from_utf8_lossy(&out.stderr).contains("github.com/tupe12334/rein-first/issues"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_state_home_without_a_state_folder_fails_with_the_if_it_exists_hint() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = TempDir::new().unwrap();
+    // Without write permission on XDG_STATE_HOME, the state folder cannot be created.
+    fs::set_permissions(state.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    // Restore the mode before any assertion, or the temporary folder cannot be removed.
+    fs::set_permissions(state.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_skipped(
+        &out,
+        &format!(
+            "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {}.",
+            marker_dir(state.path()).display()
+        ),
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("if it exists"));
+}

@@ -52,11 +52,15 @@ impl fmt::Display for StateError {
             ),
             (Failure::UseFolder, ErrorKind::PermissionDenied) => write!(
                 f,
-                "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {folder}.\nCause: {cause}. Or run chmod u+rwx '{folder}'."
+                "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {folder}.\nCause: {cause}. Or run chmod u+rwx '{folder}' if it exists."
             ),
-            _ => write!(
+            (Failure::UseFolder, _) => write!(
                 f,
                 "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {folder}.\nCause: {cause}."
+            ),
+            (Failure::CreateMarker | Failure::ReadMarker | Failure::RemoveMarker, _) => write!(
+                f,
+                "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {folder}.\nMarker: {path}. Cause: {cause}."
             ),
         }
     }
@@ -90,6 +94,10 @@ mod tests {
                 "{kind:?}"
             );
             assert!(!text.contains("chmod"), "{kind:?}: {text}");
+            assert!(
+                text.contains("Marker: /state/rein/marker."),
+                "{kind:?}: {text}"
+            );
         }
     }
 }
