@@ -5,6 +5,7 @@
 
 mod ask;
 mod blocker;
+mod error;
 
 use std::path::PathBuf;
 
@@ -63,7 +64,8 @@ pub fn check(event: &HookEvent) -> Result<Option<HookResponse>, String> {
     };
     // Not `stop_hook_active`: another Stop hook that blocked earlier in the turn
     // sets it, and the question often comes after that. The blocker ends loops.
-    let first = blocker::is_first_call(&state_dir()?, &blocker_key(event))?;
+    let first =
+        blocker::is_first_call(&state_dir()?, &blocker_key(event)).map_err(|e| e.to_string())?;
     Ok(first.then(|| HookResponse::block(message)))
 }
 

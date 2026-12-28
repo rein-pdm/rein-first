@@ -5,34 +5,56 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::error::StateError;
+
 /// After this time the next call is a first call again.
 const RESET_AFTER: Duration = Duration::from_secs(30 * 60);
 
 /// Returns true for the first call of `key` since the last reset.
-pub fn is_first_call(dir: &Path, key: &str) -> Result<bool, String> {
-    let fail = |e: std::io::Error| format!("{}: {e}", dir.display());
-    fs::create_dir_all(dir).map_err(fail)?;
-    remove_expired(dir).map_err(fail)?;
+pub fn is_first_call(dir: &Path, key: &str) -> Result<bool, StateError> {
+    fs::create_dir_all(dir).map_err(|e| state_error("use the state folder", dir, e))?;
+    remove_expired(dir)?;
     // `create_new` is atomic, so only one of two calls at once is the first.
-    match fs::File::create_new(dir.join(file_name(key))) {
+    let marker = dir.join(file_name(key));
+    match fs::File::create_new(&marker) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
-        Err(e) => Err(fail(e)),
+        Err(e) => Err(state_error("create the marker", &marker, e)),
     }
 }
 
-fn remove_expired(dir: &Path) -> std::io::Result<()> {
-    for entry in fs::read_dir(dir)?.flatten() {
-        let expired = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .is_ok_and(|time| time.elapsed().is_ok_and(|age| age >= RESET_AFTER));
-        if expired {
-            // Another call can remove the same file first.
-            let _ = fs::remove_file(entry.path());
+/// Removes expired markers. A marker that cannot be removed is an error, so the
+/// caller fails instead of passing. `NotFound` is skipped: another call can
+/// remove the same file first.
+fn remove_expired(dir: &Path) -> Result<(), StateError> {
+    let entries = fs::read_dir(dir).map_err(|e| state_error("use the state folder", dir, e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| state_error("use the state folder", dir, e))?;
+        let path = entry.path();
+        let modified = match fs::symlink_metadata(&path).and_then(|meta| meta.modified()) {
+            Ok(time) => time,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(state_error("read the marker", &path, e)),
+        };
+        // A time in the future is an error of `elapsed`: it is not expired.
+        if modified.elapsed().is_ok_and(|age| age >= RESET_AFTER) {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(state_error("remove the expired marker", &path, e)),
+            }
         }
     }
     Ok(())
+}
+
+/// Builds the error that tells the reader what failed and where.
+fn state_error(action: &'static str, path: &Path, source: std::io::Error) -> StateError {
+    StateError {
+        action,
+        path: path.to_path_buf(),
+        source,
+    }
 }
 
 /// The key comes from the hook input, so it must not leave the state folder.
