@@ -199,7 +199,8 @@ fn fails_open() {
         .assert()
         .code(1)
         .stdout("")
-        .stderr(contains("rein-first:"));
+        .stderr(contains("rein-first:"))
+        .stderr(contains("check did not run"));
 }
 
 #[test]
@@ -220,5 +221,7 @@ fn fails_when_an_expired_marker_cannot_be_removed() {
         .assert()
         .code(1)
         .stdout("")
-        .stderr(contains(stuck.display().to_string()));
+        .stderr(contains(stuck.display().to_string()))
+        .stderr(contains("check did not run. Make writable or delete "))
+        .stderr(contains("cannot remove the expired marker"));
 }
