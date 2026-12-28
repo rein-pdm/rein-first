@@ -56,6 +56,10 @@ fn main() -> Result<(), String> {
 
 For an example that uses the library, see [tupe-hooks](https://github.com/tupe12334/tupe-hooks).
 
+## Related projects
+
+- [moadim](https://moadim.io/): loop engineering. Build, schedule and run agent loops.
+
 ## License
 
 MIT or Apache-2.0, at your option.
