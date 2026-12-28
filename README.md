@@ -39,7 +39,7 @@ The hook reads and answers through [polyhook](https://github.com/polyhook/polyho
 ```toml
 [dependencies]
 polyhook = "0.2.1"
-rein-first = { git = "https://github.com/tupe12334/rein-first", tag = "v0.4.0" }
+rein-first = { git = "https://github.com/tupe12334/rein-first", tag = "v0.4.1" }
 ```
 
 ```rust

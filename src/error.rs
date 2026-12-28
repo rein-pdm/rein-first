@@ -1,6 +1,7 @@
 //! The errors of the check. Each message has the cause and the next step on
-//! line 1. Only the state folder errors add line 2, with the path and the full
-//! cause.
+//! line 1. Line 1 of a state error names the state folder, except for a session
+//! id that is too long. Only the state folder errors add line 2, with the path
+//! and the full cause.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -8,7 +9,7 @@ use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 
 /// The next step for a state folder that cannot be used. Used after `Set ` or `Or set `.
-const HOME_STEP: &str = "XDG_STATE_HOME to the absolute path of a writable folder.";
+const HOME_STEP: &str = "XDG_STATE_HOME to a writable folder (absolute path).";
 
 /// The error of [`check`](crate::check) and of the hook binary.
 #[derive(Debug)]
@@ -121,10 +122,10 @@ impl fmt::Display for StateError {
                 "check skipped, {reason}. Report it at https://github.com/tupe12334/rein-first/issues.\nThe session id or agent id is too long for the state file {path}. Cause: {cause}."
             );
         }
-        let step = if refused && !matches!(self.failure, Failure::UseFolder) {
-            format!("Run chmod u+rwx {quoted}.")
+        let (head, step) = if refused && !matches!(self.failure, Failure::UseFolder) {
+            (reason.to_string(), format!("Run chmod u+rwx {quoted}."))
         } else {
-            format!("Set {HOME_STEP}")
+            (format!("{folder}: {reason}"), format!("Set {HOME_STEP}"))
         };
         let (what, target) = match self.failure {
             Failure::UseFolder => ("Cannot use", &folder),
@@ -139,7 +140,7 @@ impl fmt::Display for StateError {
         };
         write!(
             f,
-            "check skipped, {reason}. {step}\n{what} {target}. Cause: {cause}.{tail}"
+            "check skipped, {head}. {step}\n{what} {target}. Cause: {cause}.{tail}"
         )
     }
 }
@@ -162,7 +163,23 @@ mod tests {
         let text = Error::NoHome.to_string();
         assert_eq!(
             text,
-            "check skipped, no home directory. Set XDG_STATE_HOME to the absolute path of a writable folder."
+            "check skipped, no home directory. Set XDG_STATE_HOME to a writable folder (absolute path)."
+        );
+    }
+
+    /// A state folder that is a file (17, EEXIST) names the folder itself on line 1.
+    #[test]
+    fn a_state_folder_that_cannot_be_used_names_it_on_line_1() {
+        let text = StateError {
+            failure: Failure::UseFolder,
+            path: PathBuf::from("/state/rein-first"),
+            source: io::Error::from_raw_os_error(17),
+        }
+        .to_string();
+        assert_eq!(
+            text.lines().next().unwrap(),
+            "check skipped, /state/rein-first: File exists. Set XDG_STATE_HOME to a writable folder (absolute path).",
+            "{text}"
         );
     }
 
@@ -179,10 +196,9 @@ mod tests {
             let text = state_text(failure, code);
             let line1 = text.lines().next().unwrap();
             assert!(
-                line1.starts_with("check skipped, ")
-                    && line1.ends_with(
-                        ". Set XDG_STATE_HOME to the absolute path of a writable folder."
-                    ),
+                line1.starts_with("check skipped, /state/rein-first: ")
+                    && line1
+                        .ends_with(". Set XDG_STATE_HOME to a writable folder (absolute path)."),
                 "{code}: {text}"
             );
             assert!(!text.contains("chmod"), "{code}: {text}");
