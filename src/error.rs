@@ -1,9 +1,13 @@
 //! The errors of the check. Each message has the cause and the next step on
-//! line 1, and the path and the full cause on line 2.
+//! line 1. Only the state folder errors add line 2, with the path and the full
+//! cause.
 
 use std::fmt;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
+
+/// The next step for a state folder that cannot be used. Used after `Set ` or `Or set `.
+const HOME_STEP: &str = "XDG_STATE_HOME to the absolute path of a writable folder.";
 
 /// The error of [`check`](crate::check) and of the hook binary.
 #[derive(Debug)]
@@ -11,8 +15,8 @@ use std::path::PathBuf;
 pub enum Error {
     /// The hook input is not one hook event. Holds the text of the parser.
     Event(String),
-    /// The reply was not written. Holds the text of the writer.
-    Reply(String),
+    /// The reply was not written.
+    Reply(io::Error),
     /// There is no home directory for the state folder.
     NoHome,
     /// The state folder, or one file in it, cannot be used.
@@ -45,9 +49,9 @@ impl fmt::Display for Error {
             Error::Event(text) => {
                 write!(f, "check skipped, {text}. Send one hook event as JSON on stdin.")
             }
-            Error::Reply(text) => write!(
+            Error::Reply(cause) => write!(
                 f,
-                "the reply was not sent, {text}. Check the program that runs the hook."
+                "the reply was not sent, {cause}. Check the program that runs the hook."
             ),
             Error::NoHome => write!(
                 f,
@@ -61,10 +65,22 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Error::Reply(cause) => Some(cause),
             Error::State(state) => Some(&state.source),
             _ => None,
         }
     }
+}
+
+impl std::error::Error for StateError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+/// Quotes `path` for the shell: each `'` becomes `'\''`.
+fn shell_quote(path: &str) -> String {
+    format!("'{}'", path.replace('\'', r"'\''"))
 }
 
 impl From<StateError> for Error {
@@ -84,6 +100,7 @@ impl fmt::Display for StateError {
             _ => self.path.parent().unwrap_or(&self.path).display(),
         }
         .to_string();
+        let quoted = shell_quote(&folder);
         // A chmod cannot fix EPERM (raw 1), a full disk or a read-only disk.
         let refused =
             cause.kind() == ErrorKind::PermissionDenied && cause.raw_os_error() != Some(1);
@@ -95,9 +112,9 @@ impl fmt::Display for StateError {
             );
         }
         let step = if refused && !matches!(self.failure, Failure::UseFolder) {
-            format!("Run chmod u+rwx '{folder}'.")
+            format!("Run chmod u+rwx {quoted}.")
         } else {
-            "Set XDG_STATE_HOME to a writable folder.".to_string()
+            format!("Set {HOME_STEP}")
         };
         let (what, target) = match self.failure {
             Failure::UseFolder => ("Cannot use", &folder),
@@ -106,8 +123,8 @@ impl fmt::Display for StateError {
             Failure::RemoveFile => ("Cannot delete the old state file", &path),
         };
         let tail = match (&self.failure, refused) {
-            (Failure::UseFolder, true) => format!(" Or run chmod u+rwx '{folder}' if it exists."),
-            (_, true) => " Or set XDG_STATE_HOME to a writable folder.".to_string(),
+            (Failure::UseFolder, true) => format!(" Or run chmod u+rwx {quoted} if it exists."),
+            (_, true) => format!(" Or set {HOME_STEP}"),
             (_, false) => String::new(),
         };
         write!(
@@ -153,11 +170,29 @@ mod tests {
             let line1 = text.lines().next().unwrap();
             assert!(
                 line1.starts_with("check skipped, ")
-                    && line1.ends_with(". Set XDG_STATE_HOME to a writable folder."),
+                    && line1.ends_with(
+                        ". Set XDG_STATE_HOME to the absolute path of a writable folder."
+                    ),
                 "{code}: {text}"
             );
             assert!(!text.contains("chmod"), "{code}: {text}");
         }
+    }
+
+    /// A `'` in the folder must not end the quoted path in the chmod command.
+    #[test]
+    fn a_quote_in_the_folder_is_escaped_for_the_shell() {
+        let text = StateError {
+            failure: Failure::RemoveFile,
+            path: PathBuf::from("/state/it's/rein-first/s1-main"),
+            source: io::Error::from_raw_os_error(13),
+        }
+        .to_string();
+        let line1 = text.lines().next().unwrap();
+        assert!(
+            line1.ends_with(r"Run chmod u+rwx '/state/it'\''s/rein-first'."),
+            "{text}"
+        );
     }
 
     /// Raw 1 (EPERM, a file flag) cannot be fixed by chmod. Raw 13 (EACCES) can.

@@ -41,22 +41,22 @@ fn main() {
 fn run() -> Result<(), Error> {
     let event = polyhook::read().map_err(Error::Event)?;
     let block = rein_first::check(&event)?;
-    let mut out = io::stdout().lock();
+    let mut reply = Vec::new();
     match block {
-        Some(block) => polyhook::respond_to(&mut out, &block).map_err(Error::Reply)?,
+        Some(block) => polyhook::respond_to(&mut reply, &block)
+            .map_err(|e| Error::Reply(io::Error::other(e)))?,
         // Not `respond(approve)`: on Claude Code that is an explicit "allow", which
         // can skip the question to the user. Without the event, polyhook stays neutral.
         None => writeln!(
-            out,
+            reply,
             "{}",
             serialize_response(&HookResponse::approve(), &event.caller)
         )
-        .map_err(write_error)?,
+        .map_err(Error::Reply)?,
     }
     // A reply that stays in the buffer is lost without an error, so flush it here.
-    out.flush().map_err(write_error)
-}
-
-fn write_error(e: io::Error) -> Error {
-    Error::Reply(format!("write error: {e}"))
+    let mut out = io::stdout().lock();
+    out.write_all(&reply)
+        .and_then(|()| out.flush())
+        .map_err(Error::Reply)
 }

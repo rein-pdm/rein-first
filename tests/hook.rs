@@ -120,9 +120,10 @@ fn assert_reply_not_sent(out: &Output) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     let first = stderr.lines().next().unwrap_or("");
     assert!(
-        first.starts_with("rein-first: the reply was not sent, write error: "),
+        first.starts_with("rein-first: the reply was not sent, "),
         "{stderr}"
     );
+    assert!(!stderr.contains("write error"), "{stderr}");
     assert!(
         first.ends_with(". Check the program that runs the hook."),
         "{stderr}"
@@ -275,7 +276,7 @@ fn fails_open() {
     assert_skipped(
         &out,
         &format!(
-            "check skipped, {}. Set XDG_STATE_HOME to a writable folder.",
+            "check skipped, {}. Set XDG_STATE_HOME to the absolute path of a writable folder.",
             reason(&cause)
         ),
     );
@@ -310,7 +311,7 @@ fn fails_when_an_expired_marker_cannot_be_removed() {
     assert_skipped(
         &out,
         &format!(
-            "check skipped, {}. Set XDG_STATE_HOME to a writable folder.",
+            "check skipped, {}. Set XDG_STATE_HOME to the absolute path of a writable folder.",
             reason(&cause)
         ),
     );
@@ -354,7 +355,7 @@ fn an_expired_marker_in_a_read_only_folder_fails_until_the_folder_is_writable() 
     assert_eq!(
         second_line(&out),
         format!(
-            "Cannot delete the old state file {}. Cause: {cause}. Or set XDG_STATE_HOME to a writable folder.",
+            "Cannot delete the old state file {}. Cause: {cause}. Or set XDG_STATE_HOME to the absolute path of a writable folder.",
             marker.display()
         )
     );
@@ -450,7 +451,7 @@ fn a_read_only_state_home_without_a_state_folder_fails_with_the_if_it_exists_hin
     assert_skipped(
         &out,
         &format!(
-            "check skipped, {}. Set XDG_STATE_HOME to a writable folder.",
+            "check skipped, {}. Set XDG_STATE_HOME to the absolute path of a writable folder.",
             reason(&cause),
         ),
     );
