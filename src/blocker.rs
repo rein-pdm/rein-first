@@ -12,7 +12,7 @@ const RESET_AFTER: Duration = Duration::from_secs(30 * 60);
 pub fn is_first_call(dir: &Path, key: &str) -> Result<bool, String> {
     let fail = |e: std::io::Error| format!("{}: {e}", dir.display());
     fs::create_dir_all(dir).map_err(fail)?;
-    remove_expired(dir).map_err(fail)?;
+    remove_expired(dir)?;
     // `create_new` is atomic, so only one of two calls at once is the first.
     match fs::File::create_new(dir.join(file_name(key))) {
         Ok(_) => Ok(true),
@@ -21,15 +21,26 @@ pub fn is_first_call(dir: &Path, key: &str) -> Result<bool, String> {
     }
 }
 
-fn remove_expired(dir: &Path) -> std::io::Result<()> {
-    for entry in fs::read_dir(dir)?.flatten() {
-        let expired = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .is_ok_and(|time| time.elapsed().is_ok_and(|age| age >= RESET_AFTER));
-        if expired {
-            // Another call can remove the same file first.
-            let _ = fs::remove_file(entry.path());
+/// Removes expired markers. A marker that cannot be removed is an error, so the
+/// caller fails instead of passing. `NotFound` is skipped: another call can
+/// remove the same file first.
+fn remove_expired(dir: &Path) -> Result<(), String> {
+    let fail = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+    let entries = fs::read_dir(dir).map_err(|e| fail(dir, e))?;
+    for entry in entries {
+        let path = entry.map_err(|e| fail(dir, e))?.path();
+        let modified = match fs::symlink_metadata(&path).and_then(|meta| meta.modified()) {
+            Ok(time) => time,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(fail(&path, e)),
+        };
+        // A time in the future is an error of `elapsed`: it is not expired.
+        if modified.elapsed().is_ok_and(|age| age >= RESET_AFTER) {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(fail(&path, e)),
+            }
         }
     }
     Ok(())
