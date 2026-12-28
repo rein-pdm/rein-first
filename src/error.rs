@@ -56,7 +56,11 @@ impl fmt::Display for Error {
                 )
             }
             Error::UnknownArgument(arg) => {
-                write!(f, "unknown argument {:?}", arg.to_string_lossy())
+                write!(
+                    f,
+                    "unknown argument {:?}. Run rein-first --help.",
+                    arg.to_string_lossy()
+                )
             }
             Error::Reply(cause) => write!(
                 f,

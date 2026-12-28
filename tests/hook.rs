@@ -316,7 +316,10 @@ fn an_unknown_argument_exits_1_and_names_it() {
         .env("XDG_STATE_HOME", state.path())
         .output()
         .unwrap();
-    assert_skipped(&out, r#"unknown argument "--bogus""#);
+    assert_skipped(
+        &out,
+        r#"unknown argument "--bogus". Run rein-first --help."#,
+    );
 }
 
 #[cfg(unix)]
@@ -332,7 +335,10 @@ fn an_argument_that_is_not_unicode_exits_1_without_a_panic() {
         .env("XDG_STATE_HOME", state.path())
         .output()
         .unwrap();
-    assert_skipped(&out, "unknown argument \"\u{FFFD}\"");
+    assert_skipped(
+        &out,
+        "unknown argument \"\u{FFFD}\". Run rein-first --help.",
+    );
     assert!(
         !String::from_utf8_lossy(&out.stderr).contains("panicked"),
         "{out:?}"
