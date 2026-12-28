@@ -19,7 +19,7 @@ pub fn is_first_call(dir: &Path, key: &str) -> Result<bool, StateError> {
     match fs::File::create_new(&marker) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
-        Err(e) => Err(state_error(Failure::CreateMarker, &marker, e)),
+        Err(e) => Err(state_error(Failure::CreateFile, &marker, e)),
     }
 }
 
@@ -34,14 +34,14 @@ fn remove_expired(dir: &Path) -> Result<(), StateError> {
         let modified = match fs::symlink_metadata(&path).and_then(|meta| meta.modified()) {
             Ok(time) => time,
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(state_error(Failure::ReadMarker, &path, e)),
+            Err(e) => return Err(state_error(Failure::ReadFile, &path, e)),
         };
         // A time in the future is an error of `elapsed`: it is not expired.
         if modified.elapsed().is_ok_and(|age| age >= RESET_AFTER) {
             match fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => return Err(state_error(Failure::RemoveMarker, &path, e)),
+                Err(e) => return Err(state_error(Failure::RemoveFile, &path, e)),
             }
         }
     }
