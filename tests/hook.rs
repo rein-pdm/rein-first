@@ -277,7 +277,8 @@ fn fails_open() {
     assert_skipped(
         &out,
         &format!(
-            "check skipped, {}. Set XDG_STATE_HOME to the absolute path of a writable folder.",
+            "check skipped, {}: {}. Set XDG_STATE_HOME to a writable folder (absolute path).",
+            marker_dir(&file).display(),
             reason(&cause)
         ),
     );
@@ -360,7 +361,8 @@ fn fails_when_an_expired_marker_cannot_be_removed() {
     assert_skipped(
         &out,
         &format!(
-            "check skipped, {}. Set XDG_STATE_HOME to the absolute path of a writable folder.",
+            "check skipped, {}: {}. Set XDG_STATE_HOME to a writable folder (absolute path).",
+            marker_dir(state.path()).display(),
             reason(&cause)
         ),
     );
@@ -404,7 +406,7 @@ fn an_expired_marker_in_a_read_only_folder_fails_until_the_folder_is_writable() 
     assert_eq!(
         second_line(&out),
         format!(
-            "Cannot delete the old state file {}. Cause: {cause}. Or set XDG_STATE_HOME to the absolute path of a writable folder.",
+            "Cannot delete the old state file {}. Cause: {cause}. Or set XDG_STATE_HOME to a writable folder (absolute path).",
             marker.display()
         )
     );
@@ -500,7 +502,8 @@ fn a_read_only_state_home_without_a_state_folder_fails_with_the_if_it_exists_hin
     assert_skipped(
         &out,
         &format!(
-            "check skipped, {}. Set XDG_STATE_HOME to the absolute path of a writable folder.",
+            "check skipped, {}: {}. Set XDG_STATE_HOME to a writable folder (absolute path).",
+            dir.display(),
             reason(&cause),
         ),
     );
