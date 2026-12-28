@@ -1,6 +1,7 @@
 use std::fs;
+use std::io::{self, Write};
 use std::path::Path;
-use std::process::Output;
+use std::process::{Output, Stdio};
 use std::time::{Duration, SystemTime};
 
 use assert_cmd::Command;
@@ -67,18 +68,66 @@ fn failing_run(state: &Path, input: &str) -> Output {
         .unwrap()
 }
 
+/// Runs the hook with a stdout whose read end is closed, so each reply write fails.
+fn run_with_closed_stdout(state: &Path, input: &str) -> Output {
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_rein-first"))
+        .env("XDG_STATE_HOME", state)
+        .env("POLYHOOK_CALLER", "claude-code")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Close the read end before the input is written, so the result does not depend on time.
+    drop(child.stdout.take());
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// The system text of an error, without its ` (os error N)` end.
+fn reason(error: &io::Error) -> String {
+    let text = error.to_string();
+    text.split(" (os error ")
+        .next()
+        .unwrap_or(&text)
+        .to_string()
+}
+
+/// The second stderr line of a run.
+fn second_line(out: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    stderr.lines().nth(1).unwrap_or("").to_string()
+}
+
 /// A failed run exits 1, prints nothing to stdout, and has `line` as its first
-/// stderr line. The binary puts `rein-first: ` before the message.
+/// stderr line. The binary puts `rein-first: ` before the message, and it is required.
 fn assert_skipped(out: &Output, line: &str) {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     let first = stderr.lines().next().unwrap_or("");
-    assert_eq!(
-        first.strip_prefix("rein-first: ").unwrap_or(first),
-        line,
+    assert_eq!(first.strip_prefix("rein-first: "), Some(line), "{stderr}");
+}
+
+/// A reply that could not be written: exit 1, and line 1 has the reply text at both ends.
+fn assert_reply_not_sent(out: &Output) {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let first = stderr.lines().next().unwrap_or("");
+    assert!(
+        first.starts_with("rein-first: the reply was not sent, write error: "),
         "{stderr}"
     );
+    assert!(
+        first.ends_with(". Check the program that runs the hook."),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("panicked"), "{stderr}");
 }
 
 #[test]
@@ -207,24 +256,43 @@ fn passes_a_stop_without_a_question_for_the_user() {
 #[test]
 fn fails_open() {
     let state = TempDir::new().unwrap();
-    Command::cargo_bin("rein-first")
+    let out = Command::cargo_bin("rein-first")
         .unwrap()
         .env("XDG_STATE_HOME", state.path())
         .write_stdin("no json")
-        .assert()
-        .code(1);
+        .output()
+        .unwrap();
+    assert_skipped(
+        &out,
+        "check skipped, JSON parse error: expected ident at line 1 column 2. Send one hook event as JSON on stdin.",
+    );
 
-    // A state path that is a file cannot hold markers: the hook must exit 1 and pass.
+    // A state path that is a file cannot hold the state folder: the hook must exit 1 and pass.
     let file = state.path().join("not-a-dir");
     fs::write(&file, "").unwrap();
     let out = failing_run(&file, &event("WrapUp", "s1", None));
+    let cause = fs::create_dir_all(file.join("rein-first")).unwrap_err();
     assert_skipped(
         &out,
         &format!(
-            "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {}.",
-            file.join("rein-first").display()
+            "check skipped, {}. Set XDG_STATE_HOME to a writable folder.",
+            reason(&cause)
         ),
     );
+}
+
+#[test]
+fn a_block_reply_to_a_closed_stdout_exits_1_with_the_reply_text() {
+    let state = TempDir::new().unwrap();
+    let out = run_with_closed_stdout(state.path(), &event("WrapUp", "s1", None));
+    assert_reply_not_sent(&out);
+}
+
+#[test]
+fn a_neutral_reply_to_a_closed_stdout_exits_1_with_the_reply_text() {
+    let state = TempDir::new().unwrap();
+    let out = run_with_closed_stdout(state.path(), &event("Bash", "s1", None));
+    assert_reply_not_sent(&out);
 }
 
 #[test]
@@ -238,14 +306,21 @@ fn fails_when_an_expired_marker_cannot_be_removed() {
 
     // A pass here would hide that the check does not run: the hook must fail.
     let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    let cause = fs::remove_file(&stuck).unwrap_err();
     assert_skipped(
         &out,
         &format!(
-            "check skipped. Make {} writable and empty it: an expired marker is stuck.",
-            marker_dir(state.path()).display()
+            "check skipped, {}. Set XDG_STATE_HOME to a writable folder.",
+            reason(&cause)
         ),
     );
-    assert!(String::from_utf8_lossy(&out.stderr).contains(&stuck.display().to_string()));
+    assert_eq!(
+        second_line(&out),
+        format!(
+            "Cannot delete the old state file {}. Cause: {cause}.",
+            stuck.display()
+        )
+    );
 }
 
 #[cfg(unix)]
@@ -264,16 +339,25 @@ fn an_expired_marker_in_a_read_only_folder_fails_until_the_folder_is_writable() 
     // Without write permission on the folder, the expired marker cannot be removed.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
     let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    let cause = fs::remove_file(&marker);
     // Restore the mode before any assertion, or the temporary folder cannot be removed.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    let cause = cause.unwrap_err();
     assert_skipped(
         &out,
         &format!(
-            "check skipped. Make {} writable and empty it: an expired marker is stuck.",
+            "check skipped, {}. Run chmod u+rwx '{}'.",
+            reason(&cause),
             dir.display()
         ),
     );
-    assert!(String::from_utf8_lossy(&out.stderr).contains(&marker.display().to_string()));
+    assert_eq!(
+        second_line(&out),
+        format!(
+            "Cannot delete the old state file {}. Cause: {cause}. Or set XDG_STATE_HOME to a writable folder.",
+            marker.display()
+        )
+    );
 
     // Once the folder is writable, the expired marker is removed and the call is blocked.
     let stdout = run(state.path(), &event("WrapUp", "s1", None));
@@ -292,12 +376,15 @@ fn a_read_only_folder_without_a_marker_fails_with_the_create_text() {
     // Without write permission on the folder, no marker can be created.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
     let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    let cause = fs::File::create_new(dir.join("probe"));
     // Restore the mode before any assertion, or the temporary folder cannot be removed.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    let cause = cause.unwrap_err();
     assert_skipped(
         &out,
         &format!(
-            "check skipped. Run chmod u+rwx '{}': cannot create a marker there.",
+            "check skipped, {}. Run chmod u+rwx '{}'.",
+            reason(&cause),
             dir.display()
         ),
     );
@@ -316,12 +403,15 @@ fn a_folder_without_a_search_bit_fails_with_the_read_text() {
     // Mode 600 lists the folder but cannot read a marker in it.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o600)).unwrap();
     let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    let cause = fs::metadata(dir.join("one"));
     // Restore the mode before any assertion, or the temporary folder cannot be removed.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    let cause = cause.unwrap_err();
     assert_skipped(
         &out,
         &format!(
-            "check skipped. Run chmod u+rwx '{}': cannot read a marker there.",
+            "check skipped, {}. Run chmod u+rwx '{}'.",
+            reason(&cause),
             dir.display()
         ),
     );
@@ -330,12 +420,17 @@ fn a_folder_without_a_search_bit_fails_with_the_read_text() {
 #[test]
 fn a_session_id_too_long_for_a_file_name_fails_with_its_own_text() {
     let state = TempDir::new().unwrap();
+    // The folder must exist, or the path fails before the file name is checked.
+    fs::create_dir_all(marker_dir(state.path())).unwrap();
+    let cause = fs::File::create_new(marker_dir(state.path()).join("s".repeat(300))).unwrap_err();
     let out = failing_run(state.path(), &event("WrapUp", &"s".repeat(300), None));
     assert_skipped(
         &out,
-        "check skipped: the session id or agent id is too long for a file name.",
+        &format!(
+            "check skipped, {}. Report it at https://github.com/tupe12334/rein-first/issues.",
+            reason(&cause)
+        ),
     );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("github.com/tupe12334/rein-first/issues"));
 }
 
 #[cfg(unix)]
@@ -344,17 +439,28 @@ fn a_read_only_state_home_without_a_state_folder_fails_with_the_if_it_exists_hin
     use std::os::unix::fs::PermissionsExt;
 
     let state = TempDir::new().unwrap();
+    let dir = marker_dir(state.path());
     // Without write permission on XDG_STATE_HOME, the state folder cannot be created.
     fs::set_permissions(state.path(), fs::Permissions::from_mode(0o555)).unwrap();
     let out = failing_run(state.path(), &event("WrapUp", "s1", None));
+    let cause = fs::create_dir_all(&dir);
     // Restore the mode before any assertion, or the temporary folder cannot be removed.
     fs::set_permissions(state.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    let cause = cause.unwrap_err();
     assert_skipped(
         &out,
         &format!(
-            "check skipped. Set XDG_STATE_HOME to a writable folder: cannot use {}.",
-            marker_dir(state.path()).display()
+            "check skipped, {}. Run chmod u+rwx '{}'.",
+            reason(&cause),
+            dir.display()
         ),
     );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("if it exists"));
+    assert_eq!(
+        second_line(&out),
+        format!(
+            "Cannot use {}. Cause: {cause}. Or run chmod u+rwx '{}' if it exists.",
+            dir.display(),
+            dir.display()
+        )
+    );
 }

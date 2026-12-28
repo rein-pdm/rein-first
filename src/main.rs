@@ -1,8 +1,11 @@
 //! Agent hook: blocks the first time an agent is about to ask the user, and
 //! tells it to try the rein programs first. The next time passes.
 
+use std::io::{self, Write};
+
 use polyhook::response::serialize_response;
 use polyhook::types::HookResponse;
+use rein_first::Error;
 
 const USAGE: &str = "\
 Agent hook: asks the agent once if it really needs the user.
@@ -35,16 +38,25 @@ fn main() {
     }
 }
 
-fn run() -> Result<(), String> {
-    let event = polyhook::read().map_err(|e| e.to_string())?;
-    if let Some(block) = rein_first::check(&event)? {
-        return polyhook::respond(&block).map_err(|e| e.to_string());
+fn run() -> Result<(), Error> {
+    let event = polyhook::read().map_err(Error::Event)?;
+    let block = rein_first::check(&event)?;
+    let mut out = io::stdout().lock();
+    match block {
+        Some(block) => polyhook::respond_to(&mut out, &block).map_err(Error::Reply)?,
+        // Not `respond(approve)`: on Claude Code that is an explicit "allow", which
+        // can skip the question to the user. Without the event, polyhook stays neutral.
+        None => writeln!(
+            out,
+            "{}",
+            serialize_response(&HookResponse::approve(), &event.caller)
+        )
+        .map_err(write_error)?,
     }
-    // Not `respond(approve)`: on Claude Code that is an explicit "allow", which
-    // can skip the question to the user. Without the event, polyhook stays neutral.
-    println!(
-        "{}",
-        serialize_response(&HookResponse::approve(), &event.caller)
-    );
-    Ok(())
+    // A reply that stays in the buffer is lost without an error, so flush it here.
+    out.flush().map_err(write_error)
+}
+
+fn write_error(e: io::Error) -> Error {
+    Error::Reply(format!("write error: {e}"))
 }
