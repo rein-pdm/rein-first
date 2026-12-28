@@ -94,7 +94,7 @@ impl fmt::Display for StateError {
                 "check skipped, {reason}. Report it at https://github.com/tupe12334/rein-first/issues.\nThe session id or agent id is too long for the state file {path}. Cause: {cause}."
             );
         }
-        let step = if refused {
+        let step = if refused && !matches!(self.failure, Failure::UseFolder) {
             format!("Run chmod u+rwx '{folder}'.")
         } else {
             "Set XDG_STATE_HOME to a writable folder.".to_string()

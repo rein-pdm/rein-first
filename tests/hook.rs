@@ -450,9 +450,8 @@ fn a_read_only_state_home_without_a_state_folder_fails_with_the_if_it_exists_hin
     assert_skipped(
         &out,
         &format!(
-            "check skipped, {}. Run chmod u+rwx '{}'.",
+            "check skipped, {}. Set XDG_STATE_HOME to a writable folder.",
             reason(&cause),
-            dir.display()
         ),
     );
     assert_eq!(
