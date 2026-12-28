@@ -222,6 +222,41 @@ fn fails_when_an_expired_marker_cannot_be_removed() {
         .code(1)
         .stdout("")
         .stderr(contains(stuck.display().to_string()))
-        .stderr(contains("check did not run. Make writable or delete "))
+        .stderr(contains(format!(
+            "check did not run. Delete {}",
+            stuck.display()
+        )))
         .stderr(contains("cannot remove the expired marker"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_expired_marker_in_a_read_only_folder_fails_until_the_folder_is_writable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = TempDir::new().unwrap();
+    let dir = marker_dir(state.path());
+    fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("expired");
+    fs::File::create(&marker).unwrap();
+    let when = SystemTime::now() - Duration::from_secs(31 * 60);
+    fs::File::open(&marker).unwrap().set_modified(when).unwrap();
+
+    // Without write permission on the folder, the expired marker cannot be removed.
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    Command::cargo_bin("rein-first")
+        .unwrap()
+        .env("XDG_STATE_HOME", state.path())
+        .env("POLYHOOK_CALLER", "claude-code")
+        .write_stdin(event("WrapUp", "s1", None))
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(contains(marker.display().to_string()))
+        .stderr(contains("make its folder writable"));
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Once the folder is writable, the expired marker is removed and the call is blocked.
+    let stdout = run(state.path(), &event("WrapUp", "s1", None));
+    assert!(is_blocked(&stdout), "first call must block: {stdout}");
 }

@@ -15,7 +15,7 @@ impl fmt::Display for StateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "check did not run. Make writable or delete {}. Cause: cannot {}: {}",
+            "check did not run. Delete {}, make its folder writable, or set XDG_STATE_HOME to a writable folder. Cause: cannot {}: {}",
             self.path.display(),
             self.action,
             self.source

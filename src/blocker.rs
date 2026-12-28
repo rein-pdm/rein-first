@@ -15,10 +15,11 @@ pub fn is_first_call(dir: &Path, key: &str) -> Result<bool, StateError> {
     fs::create_dir_all(dir).map_err(|e| state_error("use the state folder", dir, e))?;
     remove_expired(dir)?;
     // `create_new` is atomic, so only one of two calls at once is the first.
-    match fs::File::create_new(dir.join(file_name(key))) {
+    let marker = dir.join(file_name(key));
+    match fs::File::create_new(&marker) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
-        Err(e) => Err(state_error("use the state folder", dir, e)),
+        Err(e) => Err(state_error("create the marker", &marker, e)),
     }
 }
 
