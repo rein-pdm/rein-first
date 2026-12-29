@@ -34,6 +34,14 @@ Add both hooks to `~/.claude/settings.json`:
 
 The hook reads and answers through [polyhook](https://github.com/polyhook/polyhook). It reads only the two tool names above and the final reply of a turn.
 
+## Uninstall
+
+Remove the hook from `~/.claude/settings.json` first. Then remove the program:
+
+```sh
+cargo uninstall rein-first
+```
+
 ## Use as a library
 
 ```toml
