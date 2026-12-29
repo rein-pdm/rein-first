@@ -47,8 +47,7 @@ fn run() -> Result<(), Error> {
     let block = rein_first::check(&event)?;
     let mut reply = Vec::new();
     match block {
-        Some(block) => polyhook::respond_to(&mut reply, &block)
-            .map_err(|e| Error::Reply(io::Error::other(e)))?,
+        Some(block) => polyhook::respond_to(&mut reply, &block).map_err(Error::BuildReply)?,
         // Not `respond(approve)`: on Claude Code that is an explicit "allow", which
         // can skip the question to the user. Without the event, polyhook stays neutral.
         None => writeln!(
@@ -56,7 +55,7 @@ fn run() -> Result<(), Error> {
             "{}",
             serialize_response(&HookResponse::approve(), &event.caller)
         )
-        .map_err(Error::Reply)?,
+        .map_err(|e| Error::BuildReply(e.to_string()))?,
     }
     send(&reply)
 }

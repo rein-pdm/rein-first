@@ -19,6 +19,8 @@ pub enum Error {
     Event(String),
     /// The first argument is not a known option. Holds the argument as given.
     UnknownArgument(OsString),
+    /// The reply was not built, so nothing was written. Holds the text of polyhook.
+    BuildReply(String),
     /// The output was not written.
     Reply(io::Error),
     /// There is no home directory for the state folder.
@@ -63,6 +65,10 @@ impl fmt::Display for Error {
                     arg.to_string_lossy()
                 )
             }
+            Error::BuildReply(text) => write!(
+                f,
+                "the reply was not built, {text}. Report it at https://github.com/tupe12334/rein-first/issues."
+            ),
             Error::Reply(cause) => write!(
                 f,
                 "the output was not sent, {cause}. Check the program that reads the output of rein-first."
@@ -164,6 +170,16 @@ mod tests {
         assert_eq!(
             text,
             "check skipped, no home directory. Set XDG_STATE_HOME to a writable folder (absolute path)."
+        );
+    }
+
+    /// The reader of the output is not the cause, so the text must not send the user there.
+    #[test]
+    fn a_reply_that_is_not_built_asks_for_a_report() {
+        let text = Error::BuildReply("bad value".into()).to_string();
+        assert_eq!(
+            text,
+            "the reply was not built, bad value. Report it at https://github.com/tupe12334/rein-first/issues."
         );
     }
 
