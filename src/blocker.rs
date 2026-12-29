@@ -36,8 +36,9 @@ fn remove_expired(dir: &Path) -> Result<(), StateError> {
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             Err(e) => return Err(state_error(Failure::ReadFile, &path, e)),
         };
-        // A time in the future is an error of `elapsed`: it is not expired.
-        if modified.elapsed().is_ok_and(|age| age >= RESET_AFTER) {
+        // A time far in the future is stale too: the clock moved back. A small skew is not.
+        let distance = modified.elapsed().unwrap_or_else(|ahead| ahead.duration());
+        if distance >= RESET_AFTER {
             match fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == ErrorKind::NotFound => {}

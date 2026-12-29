@@ -191,6 +191,43 @@ fn blocks_again_after_the_reset() {
 }
 
 #[test]
+fn a_time_far_in_the_future_resets_too() {
+    let state = TempDir::new().unwrap();
+    let input = event("WrapUp", "s1", None);
+    assert!(is_blocked(&run(state.path(), &input)));
+
+    let set_ahead = |minutes: u64| {
+        let when = SystemTime::now() + Duration::from_secs(minutes * 60);
+        for path in markers(state.path()) {
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        }
+    };
+
+    set_ahead(1);
+    assert!(
+        !is_blocked(&run(state.path(), &input)),
+        "1 minute ahead is a small skew, the call must pass"
+    );
+
+    set_ahead(29);
+    assert!(
+        !is_blocked(&run(state.path(), &input)),
+        "29 minutes ahead is a small skew, the call must pass"
+    );
+
+    set_ahead(31);
+    assert!(
+        is_blocked(&run(state.path(), &input)),
+        "31 minutes ahead must reset"
+    );
+}
+
+#[test]
 fn each_session_and_subagent_has_its_own_blocker() {
     let state = TempDir::new().unwrap();
     assert!(is_blocked(&run(
