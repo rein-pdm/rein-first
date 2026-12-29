@@ -20,3 +20,8 @@ tempfile = "3.27.0"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+# Reject `text[a..b]` on strings: it panics when an index is not on a char boundary.
+# Use `get`, which returns an `Option`.
+string_slice = "deny"

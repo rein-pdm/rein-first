@@ -19,7 +19,8 @@ pub fn asks_user(reply: &str) -> bool {
     reply.to_lowercase().lines().any(|line| {
         OPENINGS.iter().any(|opening| {
             line.match_indices(opening).any(|(at, _)| {
-                starts_clause(&line[..at]) && asks_after(&line[at + opening.len()..])
+                line.get(..at).is_some_and(starts_clause)
+                    && line.get(at + opening.len()..).is_some_and(asks_after)
             })
         })
     })
