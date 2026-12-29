@@ -1,7 +1,11 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io;
+#[cfg(unix)]
+use std::io::Write;
 use std::path::Path;
-use std::process::{Output, Stdio};
+use std::process::Output;
+#[cfg(unix)]
+use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use assert_cmd::Command;
@@ -68,19 +72,26 @@ fn failing_run(state: &Path, input: &str) -> Output {
         .unwrap()
 }
 
-/// Runs the hook with a stdout whose read end is closed, so each reply write fails.
+/// Runs the hook with a stdout whose write side is shut down before the start, so each
+/// reply write fails at any time. The stdout is a socket, not a pipe: on macOS a child of
+/// another test thread can keep a pipe's read end open, and then the write would succeed.
+#[cfg(unix)]
 fn run_with_closed_stdout(state: &Path, args: &[&str], input: &str) -> Output {
+    use std::net::Shutdown;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    let (_reader, writer) = UnixStream::pair().unwrap();
+    writer.shutdown(Shutdown::Write).unwrap();
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_rein-first"))
         .args(args)
         .env("XDG_STATE_HOME", state)
         .env("POLYHOOK_CALLER", "claude-code")
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdout(OwnedFd::from(writer))
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Close the read end before the input is written, so the result does not depend on time.
-    drop(child.stdout.take());
     child
         .stdin
         .take()
@@ -116,6 +127,7 @@ fn assert_skipped(out: &Output, line: &str) {
 }
 
 /// An output that could not be written: exit 1, and line 1 has the output text at both ends.
+#[cfg(unix)]
 fn assert_output_not_sent(out: &Output) {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -284,6 +296,7 @@ fn fails_open() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_block_reply_to_a_closed_stdout_exits_1_with_the_output_text() {
     let state = TempDir::new().unwrap();
@@ -291,6 +304,7 @@ fn a_block_reply_to_a_closed_stdout_exits_1_with_the_output_text() {
     assert_output_not_sent(&out);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_neutral_reply_to_a_closed_stdout_exits_1_with_the_output_text() {
     let state = TempDir::new().unwrap();
@@ -298,6 +312,7 @@ fn a_neutral_reply_to_a_closed_stdout_exits_1_with_the_output_text() {
     assert_output_not_sent(&out);
 }
 
+#[cfg(unix)]
 #[test]
 fn version_and_help_to_a_closed_stdout_exit_1_with_the_output_text() {
     let state = TempDir::new().unwrap();
