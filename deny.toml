@@ -12,10 +12,17 @@ allow = [
     "BSD-2-Clause",
     "LGPL-2.1-or-later",
     "MIT",
+    "LicenseRef-PolyForm-Shield-1.0.0",
     "MPL-2.0",
     "Unicode-3.0",
     "Zlib",
 ]
+
+# SPDX has no id for PolyForm Shield, so this names the license of this crate.
+[[licenses.clarify]]
+crate = "rein-first"
+expression = "LicenseRef-PolyForm-Shield-1.0.0"
+license-files = [{ path = "LICENSE", hash = 0x12ee2375 }]
 
 [bans]
 multiple-versions = "warn"

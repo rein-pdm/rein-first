@@ -71,4 +71,4 @@ For an example that uses the library, see [tupe-hooks](https://github.com/tupe12
 
 ## License
 
-MIT or Apache-2.0, at your option.
+[PolyForm Shield 1.0.0](LICENSE).
