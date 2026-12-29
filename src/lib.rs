@@ -9,7 +9,7 @@ mod error;
 
 use std::path::PathBuf;
 
-pub use error::Error;
+pub use error::{Error, Failure, StateError};
 use polyhook::types::{HookEvent, HookEventEvent, HookResponse};
 
 /// Tools that hand the work back to the user.
@@ -53,8 +53,8 @@ You are about to end the turn with a question for the user. This block approves 
 ///
 /// # Errors
 ///
-/// [`Error::NoHome`] or [`Error::State`], when the state folder cannot be used. Let the call pass then, or the agent
-/// can never reach the user.
+/// When there is no home directory or the state folder cannot be used. Let the
+/// call pass then, or the agent can never reach the user.
 pub fn check(event: &HookEvent) -> Result<Option<HookResponse>, Error> {
     let message = if needs_user(event) {
         MESSAGE

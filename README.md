@@ -39,13 +39,13 @@ The hook reads and answers through [polyhook](https://github.com/polyhook/polyho
 ```toml
 [dependencies]
 polyhook = "0.2.1"
-rein-first = { git = "https://github.com/tupe12334/rein-first", tag = "v0.4.0" }
+rein-first = { git = "https://github.com/tupe12334/rein-first", tag = "v0.4.3" }
 ```
 
 ```rust
 fn main() {
     if let Err(e) = run() {
-        eprintln!("my-hook: {e}");
+        eprintln!("{e}");
         std::process::exit(1);
     }
 }
@@ -54,14 +54,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let event = polyhook::read()?;
     if let Some(block) = rein_first::check(&event)? {
         polyhook::respond(&block)?;
+        // polyhook 0.2.1 does not flush, so a closed stdout would lose the block with exit 0.
+        std::io::Write::flush(&mut std::io::stdout())?;
     }
     Ok(())
 }
 ```
 
-`check` returns `None` when it has nothing to say. Print nothing then, so that the agent's own permission flow stays. If `check` returns an error, let the call pass.
+`check` returns `None` when it has nothing to say. Print nothing then, so that the agent's own permission flow stays. If `check` returns an error, let the call pass. The error is a `rein_first::Error`: its first line says the cause and the next step.
 
 For an example that uses the library, see [tupe-hooks](https://github.com/tupe12334/tupe-hooks).
+
+## Related projects
+
+- [moadim](https://moadim.io/): loop engineering. Build, schedule and run agent loops.
 
 ## License
 
