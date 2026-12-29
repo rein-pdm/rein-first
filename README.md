@@ -39,7 +39,7 @@ The hook reads and answers through [polyhook](https://github.com/polyhook/polyho
 ```toml
 [dependencies]
 polyhook = "0.2.1"
-rein-first = { git = "https://github.com/tupe12334/rein-first", tag = "v0.4.1" }
+rein-first = { git = "https://github.com/tupe12334/rein-first", tag = "v0.4.2" }
 ```
 
 ```rust
@@ -64,6 +64,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 `check` returns `None` when it has nothing to say. Print nothing then, so that the agent's own permission flow stays. If `check` returns an error, let the call pass. The error is a `rein_first::Error`: its first line says the cause and the next step.
 
 For an example that uses the library, see [tupe-hooks](https://github.com/tupe12334/tupe-hooks).
+
+## Related projects
+
+- [moadim](https://moadim.io/): loop engineering. Build, schedule and run agent loops.
 
 ## License
 
